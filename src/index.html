@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Colour Grade Studio: professional film-style colour grading and sharpening for photos and video. 100% in your browser, nothing is uploaded.">
+<title>Colour Grade Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0c0f'/%3E%3Ccircle cx='24' cy='28' r='15' fill='%23e8a951' fill-opacity='.9'/%3E%3Ccircle cx='40' cy='28' r='15' fill='%235aa8b5' fill-opacity='.8'/%3E%3Ccircle cx='32' cy='42' r='15' fill='%23c8616f' fill-opacity='.75'/%3E%3C/svg%3E">
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand"><span class="logo"><i></i><i></i><i></i></span><div><b>Colour Grade Studio</b><small>Photos &amp; video · runs on your device</small></div></div>
+    <div class="top-actions">
+      <button class="btn ghost" id="btnReset" hidden>Reset</button>
+      <label class="btn primary" for="file" id="btnOpen">Open</label>
+      <input type="file" id="file" accept="image/*,video/*,.heic,.heif" hidden>
+    </div>
+  </header>
+
+  <section class="stage-col">
+    <div class="stage" id="stage">
+      <div class="empty" id="empty">
+        <div class="empty-card">
+          <div class="rings"><i></i><i></i><i></i></div>
+          <h1>Grade it like film.</h1>
+          <p>Choose a photo or a short video. Pick a look, tune it, sharpen it, save it. Nothing leaves your device.</p>
+          <label class="btn primary big" for="file">Choose photo or video</label>
+          <small class="hint">…or drop a file here · iPhone HEIC photos are converted to JPEG by Safari when you pick them</small>
+        </div>
+      </div>
+      <div class="frame" id="frame" hidden>
+        <video id="vid" playsinline muted loop preload="auto" hidden></video>
+        <canvas id="cOrig"></canvas>
+        <canvas id="cGraded"></canvas>
+        <div class="divider" id="divider"><span class="grip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg></span></div>
+        <span class="tag tl">Before</span><span class="tag tr">After</span>
+        <div class="busy" id="busy" hidden><div class="spin"></div></div>
+      </div>
+      <div class="stage-tools" id="stageTools" hidden>
+        <button class="chip" id="btnHold" title="Hold to see the original">Hold: original</button>
+        <button class="chip" id="btnZoom" title="View at 100% to judge sharpening">1:1</button>
+        <button class="chip" id="btnSound" hidden>🔇</button>
+      </div>
+      <div class="vbar" id="vbar" hidden>
+        <button class="chip" id="btnPlay">Play</button>
+        <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Seek">
+        <span id="vtime">0:00</span>
+      </div>
+    </div>
+  </section>
+
+  <aside class="panel locked" id="panel">
+    <nav class="tabs" id="tabs">
+      <button data-tab="looks" class="on">Looks</button><button data-tab="adjust">Adjust</button><button data-tab="sharpen">Sharpen</button><button data-tab="export">Export</button>
+    </nav>
+    <div class="tabbody">
+      <div class="tp on" id="tp-looks">
+        <div class="cards" id="cards"></div>
+        <div class="sliders" id="sl-looks"></div>
+        <label class="btn ghost small wide" for="lutFile">+ Load your own .cube LUT</label>
+        <input type="file" id="lutFile" accept=".cube" hidden>
+        <p class="note" id="lookNote"></p>
+      </div>
+      <div class="tp" id="tp-adjust"><div class="sliders" id="sl-adjust"></div><button class="btn ghost small" id="resetAdjust">Reset adjustments</button></div>
+      <div class="tp" id="tp-sharpen">
+        <div class="sliders" id="sl-sharpen"></div>
+        <button class="btn ghost small" id="resetSharpen">Reset sharpening</button>
+        <p class="note">Unsharp mask works on luminance only, with a soft threshold, a halo limiter and protected shadows/highlights, so it stays halo-free. Preview sharpness is scaled from the full-size photo; tap <b>1:1</b> on the image to judge it at 100%.</p>
+      </div>
+      <div class="tp" id="tp-export">
+        <div id="exPhoto">
+          <div class="kv"><span>Output</span><b id="exInfo">Full original resolution · JPEG quality 95</b></div>
+          <button class="btn primary big wide" id="btnExport">Export full-resolution JPEG</button>
+        </div>
+        <div id="exVideo" hidden>
+          <div class="warn" id="vidWarn"></div>
+          <div class="kv"><span>Format</span><select id="vidFmt"></select></div>
+          <div class="kv"><span>Output</span><b id="vInfo"></b></div>
+          <button class="btn primary big wide" id="btnExportV">Grade &amp; export video</button>
+          <button class="btn ghost wide" id="btnStopV" hidden>Stop</button>
+          <p class="note">Plays your clip once at normal speed while recording the graded result, with the original audio. Keep this tab open and in front until it finishes. Speed is never changed.</p>
+        </div>
+        <div class="progress" id="prog" hidden><div id="progBar"></div><span id="progTxt"></span></div>
+        <div class="result" id="result" hidden>
+          <img id="resThumb" alt="">
+          <div><b id="resName"></b><small id="resMeta"></small></div>
+          <button class="btn primary wide" id="btnSave">Save / Share</button>
+          <a class="btn ghost wide" id="btnDl" download>Download</a>
+        </div>
+        <p class="note" id="exNote"></p>
+      </div>
+    </div>
+  </aside>
+</div>
+<div class="toast" id="toast" hidden></div>
+<script>/*__JS__*/</script>
+</body>
+</html>
