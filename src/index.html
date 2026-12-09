@@ -64,8 +64,10 @@
         <div class="cards" id="cards"></div>
         <div class="sliders" id="sl-looks"></div>
         <label class="btn ghost small wide" for="lutFile">+ Load your own .cube LUT</label>
-        <input type="file" id="lutFile" accept=".cube" hidden>
+        <input type="file" id="lutFile" hidden>
+        <button class="btn ghost small wide" id="btnRemoveLut" type="button" hidden>Remove this saved LUT</button>
         <p class="note" id="lookNote"></p>
+        <p class="note" id="lutNote">LUTs you load are saved on this device and stay here as look cards after you close the page.</p>
         <section class="saved" id="saved">
           <div class="shead"><b>Saved settings</b><small id="savedCount"></small></div>
           <p class="note nomt" id="savedEmpty">Set up a look you like, give it a name and tap Save. It keeps your look, intensity, glow, adjustments and sharpening.</p>

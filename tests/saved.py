@@ -110,7 +110,7 @@ with sync_playwright() as p:
     pg.set_input_files('#lutFile', CUBE); pg.wait_for_timeout(800)
     sl(pg,'Look intensity',80); gradedL = pix(pg)
     pg.fill('#saveName', 'My LUT look'); pg.click('#btnSaveSet'); pg.wait_for_timeout(500)
-    check('custom LUT setting saved with LUT', pg.evaluate("__cgs.loadSaved()[0].lutSig") is not None and pg.evaluate("__cgs.store.keys().filter(k=>k.startsWith('cgs.lut.')).length") >= 1)
+    check('custom LUT setting saved with LUT', pg.evaluate("__cgs.loadSaved()[0].lutSig") is not None and pg.evaluate("__cgs.store.keys().filter(k=>k.startsWith('cgs.lut.')).length + __cgs.libLuts.size") >= 1)
     pg.reload(); pg.wait_for_timeout(700); openphoto(pg)
     check('custom LUT restored as last-used after reload', pg.evaluate("document.querySelector('#cards .card.on b').textContent") == 'Cinematic_MoodyFilm', pg.evaluate("document.querySelector('#cards .card.on b')?.textContent"))
     pg.evaluate("__cgs.selectPreset('natural')"); pg.wait_for_timeout(300)

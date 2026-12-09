@@ -83,3 +83,6 @@ select{background:var(--s2);border:1px solid var(--line);border-radius:10px;padd
 .sitem:has(.sapply:active){border-color:var(--acc)}
 .sacts{display:flex;gap:6px;margin-top:6px}.sacts .btn{flex:1;padding:7px 4px}
 .note.warnnote{color:#f3d9a4;background:#3a2a10;border:1px solid #6b4a14;border-radius:10px;padding:8px 10px}
+
+.card.mine .th::after{content:'LUT';position:absolute;top:5px;right:5px;font-size:9px;font-weight:700;letter-spacing:.5px;padding:2px 5px;border-radius:99px;background:#000a;color:#fff}
+#btnRemoveLut{margin-top:8px}

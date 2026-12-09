@@ -12,7 +12,8 @@ function parseCube(text){
     else if (k === 'LUT_1D_SIZE') throw new Error('1D LUTs are not supported (use a 3D .cube)');
     else if (/^[-+0-9.]/.test(line)) { vals.push(+parts[0], +parts[1], +parts[2]); }
   }
-  if (!size || vals.length !== size*size*size*3) throw new Error('Not a valid 3D .cube file');
+  if (size > 65) throw new Error('LUT size ' + size + ' is too big (65 points or less)');
+  if (!size || size < 2 || vals.length !== size*size*size*3 || vals.some((v) => !Number.isFinite(v))) throw new Error('Not a valid 3D .cube file');
   const out = new Float32Array(size*size*size*4);
   for (let i = 0, n = size*size*size; i < n; i++) {
     for (let c = 0; c < 3; c++) out[i*4+c] = (vals[i*3+c] - 0) ; // domain assumed 0..1
