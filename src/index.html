@@ -40,7 +40,7 @@
         <canvas id="cGraded"></canvas>
         <div class="divider" id="divider"><span class="grip"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg></span></div>
         <span class="tag tl">Before</span><span class="tag tr">After</span>
-        <div class="busy" id="busy" hidden><div class="spin"></div></div>
+        <div class="busy" id="busy" hidden><div class="spin"></div><span id="busyTxt" role="status"></span></div>
       </div>
       <div class="stage-tools" id="stageTools" hidden>
         <button class="chip" id="btnHold" title="Hold to see the original">Hold: original</button>
@@ -66,6 +66,14 @@
         <label class="btn ghost small wide" for="lutFile">+ Load your own .cube LUT</label>
         <input type="file" id="lutFile" accept=".cube" hidden>
         <p class="note" id="lookNote"></p>
+        <section class="saved" id="saved">
+          <div class="shead"><b>Saved settings</b><small id="savedCount"></small></div>
+          <p class="note nomt" id="savedEmpty">Set up a look you like, give it a name and tap Save. It keeps your look, intensity, glow, adjustments and sharpening.</p>
+          <div class="saverow"><input type="text" id="saveName" placeholder="Name (e.g. Street warm)" maxlength="40" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" aria-label="Name for saved settings"><button class="btn primary small" id="btnSaveSet" type="button">Save current</button></div>
+          <div class="slist" id="slist"></div>
+          <div class="saverow two"><button class="btn ghost small" id="btnExpSet" type="button">Export file</button><label class="btn ghost small" for="impSet">Import file</label><input type="file" id="impSet" accept=".json,application/json,text/plain" hidden></div>
+          <p class="note" id="savedNote"></p>
+        </section>
       </div>
       <div class="tp" id="tp-adjust"><div class="sliders" id="sl-adjust"></div><button class="btn ghost small" id="resetAdjust">Reset adjustments</button></div>
       <div class="tp" id="tp-sharpen">

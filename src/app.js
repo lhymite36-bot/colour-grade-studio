@@ -149,7 +149,7 @@ function addSlider(box, id, label, min, max, step, val, fmt, onInput){
   d.querySelector('.row').addEventListener('dblclick', reset);
   let lt = 0; d.querySelector('.row').addEventListener('touchend', () => { const n = Date.now(); if (n - lt < 320) reset(); lt = n; });
   upd(); box.appendChild(d);
-  sliderApi[id] = { set(v){ inp.value = v; upd(); }, def: val };
+  sliderApi[id] = { set(v){ inp.value = v; upd(); }, def: val, min, max };
   return d;
 }
 const sg = (v) => (v > 0 ? '+' : '') + v;
@@ -194,6 +194,7 @@ buildCards(); selectPreset('natural');
 for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => {
   document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('on', x === b));
   document.querySelectorAll('.tp').forEach((x) => x.classList.toggle('on', x.id === 'tp-' + b.dataset.tab));
+  if (b.dataset.tab === 'looks' && thumbsDirty) renderThumbs();
 });
 function showTab(name){ document.querySelector(`#tabs button[data-tab=${name}]`).click(); }
 $('#resetAdjust').addEventListener('click', () => { Object.assign(S.adj, ADJ0); for (const k in ADJ0) sliderApi[k].set(0); schedule(); });
@@ -218,14 +219,16 @@ function downscaleCanvas(src, sw, sh, tw, th){
   const out = document.createElement('canvas'); out.width = tw; out.height = th;
   const x = out.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, tw, th); return out;
 }
-function setBusy(b){ $('#busy').hidden = !b; }
+function setBusy(b, txt){ $('#busy').hidden = !b; $('#busyTxt').textContent = b && txt ? txt : ''; }
 function resetResult(){ $('#result').hidden = true; $('#prog').hidden = true; $('#exNote').textContent = ''; if (M && M.lastUrl) { URL.revokeObjectURL(M.lastUrl); M.lastUrl = null; } }
+const perf = {};
 async function openFile(file){
   if (!file) return;
+  for (const k in perf) delete perf[k]; perf.start = performance.now();
   resetResult(); S.zoom = false; $('#btnZoom').classList.remove('on');
   const isVid = file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(file.name);
   try { isVid ? await openVideo(file) : await openImage(file); }
-  catch (err) { console.error(err); setBusy(false); toast(err.message || 'Could not open that file', 6000); }
+  catch (err) { console.error(err); setBusy(false); frame.hidden = !M; $('#empty').hidden = !!M; toast(err.message || 'Could not open that file', 8000); }
 }
 async function openImage(file){
   frame.hidden = false; $('#empty').hidden = true; setBusy(true);
@@ -246,11 +249,19 @@ async function openImage(file){
   $('#vbar').hidden = true; stage.classList.remove('hasv'); $('#btnSound').hidden = true;
   const mp = (w * h / 1e6).toFixed(1);
   $('#exInfo').textContent = `${w} × ${h} (${mp} MP) · JPEG quality 95`;
-  afterOpen(); thumbsDirty = true; renderThumbs();
+  afterOpen(); queueThumbs();
 }
 function afterOpen(){
   $('#panel').classList.remove('locked'); $('#btnZoom').hidden = !(M && M.type === 'image');
-  setBusy(false); $('#stageTools').hidden = false; $('#btnReset').hidden = false; fit(); S.split = 0.5; setSplit(0.5); schedule();
+  setBusy(false); $('#stageTools').hidden = false; $('#btnReset').hidden = false; fit(); S.split = 0.5; setSplit(0.5); if (M && M.type === 'video') { try { drawVideoPreview(); } catch (e) {} } schedule();
+}
+/* Preview long edge: no more pixels than the screen can show (the export always uses the full-size clip) */
+function previewDims(w, h){
+  const cs = getComputedStyle(stage);
+  const aw = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), ah = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const full = IS_TOUCH ? 1080 : 1440; let cap = full;
+  if (aw > 40 && ah > 40) { const ar = w / h; const fw = Math.min(aw, ah * ar), fh = fw / ar; cap = Math.min(full, Math.max(480, Math.ceil(Math.max(fw, fh) * Math.min(devicePixelRatio || 1, IS_TOUCH ? 3 : 2)))); }
+  const s = Math.min(1, cap / Math.max(w, h)); return [Math.max(2, Math.round(w * s)), Math.max(2, Math.round(h * s)), full];
 }
 function fit(){
   if (!M) return;
@@ -260,7 +271,8 @@ function fit(){
   const ar = M.dw ? M.dw / M.dh : M.w / M.h;
   let w = Math.min(aw, ah * ar), h = w / ar; w = Math.max(40, w); h = Math.max(40, h);
   frame.style.width = Math.round(w) + 'px'; frame.style.height = Math.round(h) + 'px';
-  if (S.zoom) schedule();
+  if (M.type === 'video' && !exporting) { const [pw, ph, full] = previewDims(M.w, M.h); if (pw > M.pw * 1.1 && M.pw < Math.min(M.w, full)) { M.pw = pw; M.ph = ph; cGraded.width = pw; cGraded.height = ph; } }
+  if (S.zoom || M.type === 'video') schedule();
 }
 addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 250));
 $('#file').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; openFile(f); });
@@ -298,7 +310,7 @@ $('#btnZoom').addEventListener('click', () => {
 
 /* ================= Rendering ================= */
 var raf = 0;
-function schedule(){ if (!raf) raf = requestAnimationFrame(() => { raf = 0; try { doRender(); } catch (e) { console.error(e); } }); }
+function schedule(){ persistLastSoon(); if (!raf) raf = requestAnimationFrame(() => { raf = 0; try { doRender(); } catch (e) { console.error(e); } }); }
 function marginFor(refLong, sh, glow, scale){
   const sig = 0.012 * refLong; let m = 3 * Math.max(0.2, sh.radius * scale) + 6;
   if (sh.clarity > 0 || glow > 0) m = Math.max(m, 3 * sig + 8);
@@ -338,11 +350,17 @@ function doRender(){
   } else if (M.type === 'video') drawVideoPreview();
 }
 /* Thumbnails: each look rendered on the user's own photo */
-let thumbsDirty = false, thumbBusy = false;
+let thumbsDirty = false, thumbBusy = false, thumbTimer = 0;
+const looksVisible = () => $('#tp-looks').classList.contains('on');
+/* Look thumbnails are drawn after the preview has painted (and only while the Looks tab is showing) */
+function queueThumbs(){
+  thumbsDirty = true; clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(async () => { await nextFrame(); await nextFrame(); renderThumbs(); }, M && M.type === 'video' ? 250 : 0);
+}
 async function renderThumbs(){
-  if (thumbBusy || !M) return; thumbBusy = true;
+  if (thumbBusy || !M || !looksVisible()) return; thumbBusy = true;
   try {
-    while (thumbsDirty && M) {
+    while (thumbsDirty && M && looksVisible()) {
       thumbsDirty = false;
       const base = M.type === 'image' ? M.prev : M.thumbSrc; const bw = base.width, bh = base.height;
       const tw = bw >= bh ? 176 : Math.round(176 * bw / bh), th = bw >= bh ? Math.round(176 * bh / bw) : 176;
@@ -353,10 +371,10 @@ async function renderThumbs(){
         c.width = tw; c.height = th;
         render(small, tw, th, tw, th, { preset: p, intensity: 1, adj: ADJ0, sharp: { amount: 0, radius: 1, thr: 2, clarity: 0 }, glow: p.glow || 0, scale: tw / (M.w || bw), refLong: Math.max(tw, th) });
         c.getContext('2d').drawImage(glc, 0, 0); c.hidden = false; c.previousElementSibling.hidden = true;
-        await tick();
+        await new Promise((r) => setTimeout(r, 24));
       }
     }
-  } finally { thumbBusy = false; schedule(); }
+  } finally { thumbBusy = false; if (perf.start && !thumbsDirty && looksVisible() && perf.thumbs === undefined) perf.thumbs = Math.round(performance.now() - perf.start); schedule(); }
 }
 
 /* ================= Photo export ================= */
@@ -425,13 +443,18 @@ function pickMime(){
   const seen = new Set(); return ok.filter((x) => (seen.has(x[2]) ? false : (seen.add(x[2]), true)));
 }
 async function openVideo(file){
-  frame.hidden = false; $('#empty').hidden = true; setBusy(true); teardownVideo();
+  frame.hidden = false; $('#empty').hidden = true; setBusy(true, 'Reading video…'); teardownVideo();
   vidUrl = URL.createObjectURL(file); vid.src = vidUrl; vid.muted = true; vid.loop = true; vid.playbackRate = 1;
-  await new Promise((res, rej) => { vid.onloadeddata = res; vid.onerror = () => rej(new Error('This browser can’t play that video. Try an H.264 MP4 or MOV.')); });
-  vid.onloadeddata = null; vid.onerror = null;
+  const slow = setTimeout(() => setBusy(true, 'Still reading… big clips and iPhone HEVC (.MOV) can take a while. H.264 MP4 opens fastest.'), 3500);
+  vid.onloadedmetadata = () => setBusy(true, 'Getting the first frame…');
+  vid.onprogress = () => { try { const b = vid.buffered; if (vid.duration && b.length) setBusy(true, 'Reading video… ' + Math.min(99, Math.round(b.end(b.length - 1) / vid.duration * 100)) + '%'); } catch (e) {} };
+  try {
+    await new Promise((res, rej) => { vid.onloadeddata = res; vid.onerror = () => rej(new Error('This browser can’t play that video. Try an H.264 MP4 (on iPhone, Settings › Camera › Formats › Most Compatible).')); });
+  } finally { clearTimeout(slow); vid.onloadeddata = vid.onerror = vid.onloadedmetadata = vid.onprogress = null; }
+  perf.loaded = Math.round(performance.now() - perf.start);
   const w = vid.videoWidth, h = vid.videoHeight;
-  const cap = IS_TOUCH ? 1080 : 1440, s = Math.min(1, cap / Math.max(w, h));
-  const pw = Math.max(2, Math.round(w * s)), ph = Math.max(2, Math.round(h * s));
+  if (!w || !h) throw new Error('This browser can’t decode the picture of this video, only the sound. This is usually an iPhone HEVC/H.265 .MOV on Windows. Use an H.264 MP4, or on iPhone choose Settings › Camera › Formats › Most Compatible.');
+  const [pw, ph] = previewDims(w, h);
   const thumbSrc = document.createElement('canvas'); thumbSrc.width = 240; thumbSrc.height = Math.max(1, Math.round(240 * h / w)); thumbSrc.getContext('2d').drawImage(vid, 0, 0, thumbSrc.width, thumbSrc.height);
   M = { type: 'video', name: file.name.replace(/\.[^.]+$/, '') || 'video', w, h, dw: w, dh: h, pw, ph, thumbSrc, url: vidUrl, dur: vid.duration };
   cOrig.hidden = true; vid.hidden = false; cGraded.width = pw; cGraded.height = ph;
@@ -448,13 +471,13 @@ async function openVideo(file){
   if (Math.max(w, h) > 2200) warn.push('4K clips need a decent GPU and take as long as the clip lasts.');
   $('#vidWarn').textContent = warn.join(' ');
   $('#btnExportV').disabled = !fmts.length;
-  afterOpen(); thumbsDirty = true; renderThumbs(); startVideoLoop();
+  afterOpen(); queueThumbs(); startVideoLoop();
   toast(IS_IOS ? 'Video is best on PC Chrome/Edge — preview works here' : 'Video loaded', 3000);
 }
 function drawVideoPreview(){
   if (!M || M.type !== 'video' || vid.readyState < 2 || exporting) return;
   render(vid, M.w, M.h, M.pw, M.ph, opts(M.pw / M.w, Math.max(M.pw, M.ph)));
-  cGraded.getContext('2d').drawImage(glc, 0, 0);
+  cGraded.getContext('2d').drawImage(glc, 0, 0); if (perf.start && perf.preview === undefined) perf.preview = Math.round(performance.now() - perf.start);
   $('#scrub').value = M.dur ? (vid.currentTime / M.dur * 1000) : 0; $('#vtime').textContent = fmtT(vid.currentTime);
 }
 let vloop = false;
@@ -512,6 +535,186 @@ $('#btnExportV').addEventListener('click', async () => {
   exporting = false; $('#btnExportV').disabled = false; $('#btnStopV').hidden = true; $('#btnPlay').textContent = 'Play'; schedule();
 });
 
+/* ================= Saved settings ================= */
+/* Stored on this device only (localStorage). Falls back to memory-only when the browser blocks storage. */
+const KEY_SAVED = 'cgs.saved.v1', KEY_LAST = 'cgs.last.v1', LUT_PREFIX = 'cgs.lut.';
+const store = (() => {
+  let ls = null; const mem = {};
+  try { ls = window.localStorage; ls.setItem('cgs.probe', '1'); ls.removeItem('cgs.probe'); } catch (e) { ls = null; }
+  return {
+    persistent: !!ls,
+    get(k){ try { if (ls) return ls.getItem(k); return k in mem ? mem[k] : null; } catch (e) { return null; } },
+    set(k, v){ if (!ls) { mem[k] = v; return true; } try { ls.setItem(k, v); return true; } catch (e) { return false; } },
+    del(k){ try { if (ls) ls.removeItem(k); else delete mem[k]; } catch (e) {} },
+    keys(){ try { if (!ls) return Object.keys(mem); const o = []; for (let i = 0; i < ls.length; i++) o.push(ls.key(i)); return o; } catch (e) { return []; } },
+  };
+})();
+function readJSON(k, d){ try { const t = store.get(k); return t ? JSON.parse(t) : d; } catch (e) { return d; } }
+function hashStr(s){
+  let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b + c, 2246822519) ^ (b >>> 13); }
+  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
+}
+function encodeLut(lut){
+  const n = lut.size ** 3, u = new Uint8Array(n * 6), dv = new DataView(u.buffer);
+  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) dv.setUint16((i * 3 + c) * 2, Math.max(0, Math.min(65535, Math.round(lut.data[i * 4 + c] * 65535))), true);
+  let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
+  return btoa(s);
+}
+const validLut = (o) => !!o && Number.isInteger(o.size) && o.size >= 2 && o.size <= 64 && typeof o.b64 === 'string' && o.b64.length === o.size ** 3 * 8 && /^[A-Za-z0-9+/=]+$/.test(o.b64);
+/* record of a loaded custom LUT: {name,size,b64,sig} (cached on the preset) */
+function lutRecOf(p){
+  if (!p._lut) { const b64 = encodeLut(p.customLut); p._lut = { name: p.name, size: p.customLut.size, b64, sig: hashStr(b64) + p.customLut.size }; }
+  return p._lut;
+}
+function putLut(rec){ const k = LUT_PREFIX + rec.sig; if (store.get(k) !== null) return true; return store.set(k, JSON.stringify({ name: rec.name, size: rec.size, b64: rec.b64 })); }
+function getLut(sig){ const o = readJSON(LUT_PREFIX + sig, null); return validLut(o) ? { name: String(o.name || 'Custom LUT').slice(0, 60), size: o.size, b64: o.b64, sig } : null; }
+function loadSaved(){ const l = readJSON(KEY_SAVED, []); return Array.isArray(l) ? l.filter((x) => x && typeof x.name === 'string') : []; }
+function writeSaved(list){ return store.set(KEY_SAVED, JSON.stringify(list)); }
+function gcLuts(){
+  const refs = new Set(); for (const s of loadSaved()) if (s.lutSig) refs.add(s.lutSig);
+  const last = readJSON(KEY_LAST, null); if (last && last.lutSig) refs.add(last.lutSig);
+  for (const k of store.keys()) if (k.startsWith(LUT_PREFIX) && !refs.has(k.slice(LUT_PREFIX.length))) store.del(k);
+}
+/* Current look + intensity + glow + adjustments + sharpening as plain data */
+function snapshot(){
+  const p = curPreset(), st = { preset: p.customLut ? 'custom' : p.id, intensity: S.ints[S.preset] ?? 100, glow: S.glow, adj: { ...S.adj }, sharp: { ...S.sharp } };
+  if (p.customLut) { const rec = lutRecOf(p); st.lutSig = rec.sig; st.lutName = rec.name; st.lutOK = putLut(rec); }
+  return st;
+}
+const cleanNum = (v, lo, hi, d) => { v = +v; return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+function customPresetFor(rec){
+  const ex = presets.find((p) => p.customLut && p._lut && p._lut.sig === rec.sig); if (ex) return ex.id;
+  const id = 'custom_' + Date.now() + '_' + Math.floor(Math.random() * 1e4);
+  presets.push({ id, name: rec.name, note: 'Your LUT', mode: 1, customLut: decodeEmbeddedLut(rec.b64, rec.size), glow: 0, swatch: ['#555a66', '#aab0bd'], _lut: rec });
+  buildCards(); thumbsDirty = true; renderThumbs(); return id;
+}
+/* Apply saved data to the live controls (values are range-checked) */
+function applySettings(st){
+  let id = 'natural', lutMissing = false;
+  if (st.lutSig) { const rec = getLut(st.lutSig); if (rec) id = customPresetFor(rec); else lutMissing = true; }
+  else if (presets.some((p) => p.id === st.preset && !p.customLut)) id = st.preset;
+  S.ints[id] = cleanNum(st.intensity, 0, 100, 100);
+  for (const k in ADJ0) { const a = sliderApi[k]; S.adj[k] = cleanNum(st.adj && st.adj[k], a.min, a.max, 0); a.set(S.adj[k]); }
+  for (const k in SHARP0) { const a = sliderApi[k]; S.sharp[k] = cleanNum(st.sharp && st.sharp[k], a.min, a.max, SHARP0[k]); a.set(S.sharp[k]); }
+  selectPreset(id);
+  S.glow = cleanNum(st.glow, 0, 60, 0); sliderApi.glow.set(S.glow); schedule();
+  return { lutMissing };
+}
+/* --- persist "last used" automatically (debounced); Reset just changes the live state, which is saved like any edit --- */
+var settingsReady = false, lastTimer = 0;
+function persistLastSoon(){ if (!settingsReady || !store.persistent) return; clearTimeout(lastTimer); lastTimer = setTimeout(persistLast, 400); }
+function persistLast(){ try { const s = snapshot(); delete s.lutOK; if (!store.set(KEY_LAST, JSON.stringify(s))) return; gcLuts(); } catch (e) {} }
+addEventListener('pagehide', () => { if (settingsReady && store.persistent) { clearTimeout(lastTimer); persistLast(); } });
+
+/* --- Saved settings UI --- */
+const slistBox = $('#slist'); let armed = null, armTimer = 0;
+function summarize(st){
+  const p = presets.find((x) => x.id === st.preset && !x.customLut);
+  const look = st.lutSig ? (st.lutName || 'Custom LUT') + ' (your LUT)' : (p ? p.name : 'Natural Pro');
+  const parts = [look]; if (p && p.mode === 0) {} else if (+st.intensity !== 100) parts.push(Math.round(st.intensity) + '%');
+  const n = Object.values(st.adj || {}).filter((v) => +v !== 0).length; if (n) parts.push(n + ' adjustment' + (n > 1 ? 's' : ''));
+  parts.push('sharpen ' + Math.round((st.sharp && st.sharp.amount) ?? 0) + '%');
+  if (st.glow > 0) parts.push('glow ' + Math.round(st.glow));
+  return parts.join(' · ');
+}
+function renderSaved(){
+  const list = loadSaved(); slistBox.innerHTML = '';
+  $('#savedCount').textContent = list.length ? list.length + ' saved' : '';
+  $('#savedEmpty').hidden = list.length > 0;
+  $('#btnExpSet').disabled = !list.length;
+  for (const st of list) {
+    const row = document.createElement('div'); row.className = 'sitem';
+    const ap = document.createElement('button'); ap.className = 'sapply'; ap.type = 'button'; ap.title = 'Apply ' + st.name;
+    const nm = document.createElement('b'); nm.textContent = st.name; const sm = document.createElement('small'); sm.textContent = summarize(st); ap.append(nm, sm);
+    ap.addEventListener('click', () => {
+      const r = applySettings(st);
+      toast(r.lutMissing ? 'Applied “' + st.name + '”, but its custom LUT is no longer stored, so Natural Pro is used.' : 'Applied “' + st.name + '”' + (M ? '' : '. Open a photo or video to see it.'), r.lutMissing ? 5200 : 2600);
+    });
+    const acts = document.createElement('div'); acts.className = 'sacts';
+    const mkb = (label, key, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ghost small'; b.dataset.act = key; b.textContent = (armed && armed.id === st.id && armed.key === key) ? 'Tap again' : label; b.addEventListener('click', fn); acts.appendChild(b); return b; };
+    const twoTap = (key, fn) => () => {
+      if (armed && armed.id === st.id && armed.key === key) { clearTimeout(armTimer); armed = null; fn(); return; }
+      armed = { id: st.id, key }; clearTimeout(armTimer); armTimer = setTimeout(() => { armed = null; renderSaved(); }, 3000); renderSaved();
+    };
+    mkb('Update', 'update', twoTap('update', () => {
+      const s = snapshot(); const all = loadSaved(); const i = all.findIndex((x) => x.id === st.id); if (i < 0) return;
+      all[i] = Object.assign({}, entryFrom(s, st.name), { id: st.id }); finish(all, s, 'Updated “' + st.name + '” with your current settings');
+    }));
+    mkb('Rename', 'rename', () => {
+      const nn = cleanName(window.prompt('Rename this saved setting', st.name)); if (!nn || nn === st.name) return;
+      const all = loadSaved(); if (all.some((x) => x.id !== st.id && x.name.toLowerCase() === nn.toLowerCase())) { toast('You already have a saved setting called “' + nn + '”'); return; }
+      const e = all.find((x) => x.id === st.id); if (!e) return; e.name = nn; if (!writeSaved(all)) toast('Browser storage is full'); renderSaved();
+    });
+    mkb('Delete', 'delete', twoTap('delete', () => { const all = loadSaved().filter((x) => x.id !== st.id); writeSaved(all); gcLuts(); renderSaved(); toast('Deleted “' + st.name + '”', 2200); }));
+    row.append(ap, acts); slistBox.appendChild(row);
+  }
+}
+const cleanName = (n) => (typeof n === 'string' ? n.replace(/\s+/g, ' ').trim().slice(0, 40) : '');
+function entryFrom(s, name){ const e = { id: 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), name, preset: s.preset, intensity: s.intensity, glow: s.glow, adj: s.adj, sharp: s.sharp, t: Date.now() };
+  if (s.lutSig) { if (s.lutOK) { e.lutSig = s.lutSig; e.lutName = s.lutName; } else e.preset = 'natural'; } return e; }
+function finish(all, s, msg){
+  if (!writeSaved(all)) { toast('Could not save: your browser storage is full. Delete a saved setting or use Export.', 6000); renderSaved(); return false; }
+  gcLuts(); renderSaved();
+  toast(s.lutSig && !s.lutOK ? msg + '. Your custom LUT was too big for browser storage, so Natural Pro is saved instead.' : msg, s.lutSig && !s.lutOK ? 6000 : 2800); return true;
+}
+function saveCurrent(){
+  const all = loadSaved(); let name = cleanName($('#saveName').value);
+  if (!name) { let i = all.length + 1; while (all.some((x) => x.name.toLowerCase() === ('my look ' + i))) i++; name = 'My look ' + i; }
+  const s = snapshot(), e = entryFrom(s, name), i = all.findIndex((x) => x.name.toLowerCase() === name.toLowerCase());
+  if (i >= 0) { e.id = all[i].id; all[i] = e; } else all.unshift(e);
+  if (all.length > 100) all.length = 100;
+  if (finish(all, s, (i >= 0 ? 'Updated “' : 'Saved “') + name + '”')) $('#saveName').value = '';
+}
+$('#btnSaveSet').addEventListener('click', saveCurrent);
+$('#saveName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveCurrent(); e.target.blur(); } });
+
+/* --- Export / import: a small .json file --- */
+function exportSettings(){
+  const list = loadSaved(); if (!list.length) { toast('Nothing to export yet. Save a setting first.'); return; }
+  const out = list.map((st) => { const o = { name: st.name, preset: st.preset, intensity: st.intensity, glow: st.glow, adj: st.adj, sharp: st.sharp };
+    if (st.lutSig) { const l = getLut(st.lutSig); if (l) o.lut = { name: l.name, size: l.size, b64: l.b64 }; else o.preset = 'natural'; } return o; });
+  const blob = new Blob([JSON.stringify({ app: 'colour-grade-studio', version: 1, exported: new Date().toISOString(), settings: out }, null, 1)], { type: 'application/json' });
+  const name = 'Colour_Grade_Studio_settings.json', f = new File([blob], name, { type: 'application/json' });
+  const dl = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); toast('Exported ' + out.length + ' setting' + (out.length > 1 ? 's' : '') + ' to ' + name, 4200); };
+  if (IS_IOS && navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).catch((e) => { if (!e || e.name !== 'AbortError') dl(); });
+  else dl();
+}
+async function importSettings(file){
+  if (!file) return;
+  try {
+    if (file.size > 40e6) throw new Error('That file is too big to be a settings file');
+    let data = JSON.parse(await file.text()); const arr = Array.isArray(data) ? data : data && data.settings;
+    if (!Array.isArray(arr)) throw new Error('This is not a Colour Grade Studio settings file');
+    const all = loadSaved(); let added = 0, updated = 0, skipped = 0, lutsLost = 0;
+    for (const raw of arr.slice(0, 200)) {
+      const name = cleanName(raw && raw.name); if (!name || typeof raw !== 'object') { skipped++; continue; }
+      const s = { preset: raw.preset, intensity: cleanNum(raw.intensity, 0, 100, 100), glow: cleanNum(raw.glow, 0, 60, 0), adj: {}, sharp: {} };
+      for (const k in ADJ0) s.adj[k] = cleanNum(raw.adj && raw.adj[k], sliderApi[k].min, sliderApi[k].max, 0);
+      for (const k in SHARP0) s.sharp[k] = cleanNum(raw.sharp && raw.sharp[k], sliderApi[k].min, sliderApi[k].max, SHARP0[k]);
+      if (raw.lut) {
+        if (validLut(raw.lut)) { const rec = { name: String(raw.lut.name || 'Custom LUT').slice(0, 60), size: raw.lut.size, b64: raw.lut.b64, sig: hashStr(raw.lut.b64) + raw.lut.size }; s.preset = 'custom'; s.lutSig = rec.sig; s.lutName = rec.name; s.lutOK = putLut(rec); }
+        else { s.preset = 'natural'; lutsLost++; }
+      }
+      if (!s.lutSig && !PRESETS.some((p) => p.id === s.preset)) s.preset = 'natural';
+      const e = entryFrom(s, name); if (s.lutSig && !s.lutOK) lutsLost++;
+      const i = all.findIndex((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (i >= 0) { e.id = all[i].id; all[i] = e; updated++; } else { all.push(e); added++; }
+    }
+    if (!added && !updated) throw new Error('No saved settings found in that file');
+    if (!writeSaved(all)) throw new Error('Your browser storage is full, so the settings could not be added');
+    gcLuts(); renderSaved();
+    toast('Imported ' + added + ' new' + (updated ? ', updated ' + updated : '') + (skipped ? ', skipped ' + skipped : '') + (lutsLost ? '. ' + lutsLost + ' custom LUT(s) could not be stored.' : ''), 4500);
+  } catch (err) { toast(err instanceof SyntaxError ? 'That file is not a settings file' : err.message, 5000); }
+}
+$('#btnExpSet').addEventListener('click', exportSettings);
+$('#impSet').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; importSettings(f); });
+$('#savedNote').textContent = store.persistent ? 'Saved on this device only. Use Export to move them to another device or keep a backup. Your last-used settings come back when you reopen the page.' : 'This browser is blocking storage, so saved settings only last until you close the page. Use Export to keep a copy.';
+if (!store.persistent) $('#savedNote').classList.add('warnnote');
+renderSaved();
+if (store.persistent) { const last = readJSON(KEY_LAST, null); if (last && typeof last === 'object') { try { applySettings(last); } catch (e) { console.error(e); } } }
+settingsReady = true;
+
 // test / debug hook
-window.__cgs = { S, get M(){ return M; }, selectPreset, openFile, presets, schedule, renderThumbs, glc, HAS_FLOAT, MAX_TEX };
+window.__cgs = { S, get M(){ return M; }, selectPreset, openFile, presets, schedule, renderThumbs, glc, HAS_FLOAT, MAX_TEX, perf, store, snapshot, applySettings, loadSaved };
 })();

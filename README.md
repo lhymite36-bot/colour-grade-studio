@@ -9,8 +9,9 @@ Professional, natural film-style colour grading and sharpening for **photos and 
 - Looks (each with an intensity slider, plus a soft-glow slider): **Natural Pro**, **Street Film**, **Lush Nature**, **Dusk Glow**, and the 3 cinematic 33-point 3D LUTs (**Teal & Orange**, **Moody Film**, **Golden Warm**, parsed from `luts/*.cube`, applied on the GPU). You can also load your own `.cube`.
 - Manual: exposure, contrast, highlights, shadows, temperature, tint, saturation, vibrance.
 - Sharpening: unsharp mask (amount / radius / threshold) on luminance only with a halo limiter and shadow/highlight protection, plus **Clarity** (local mid-tone contrast).
+- **Saved settings** (Looks tab): name and save your current look, intensity, glow, adjustments and sharpening (including a loaded custom .cube LUT). Tap one to apply it, rename, update or delete it. Stored on the device (localStorage); **Export file / Import file** moves them between iPhone and PC. Last-used settings are restored when you reopen the page. If the browser blocks storage, settings last for the session and Export still works.
 - Full-resolution export (JPEG q0.95), tiled so 12 MP / 24 MP+ photos don't crash phones; Share sheet on iOS ("Save Image"), download elsewhere.
-- Video (best on PC Chrome/Edge): grade + sharpen a clip, exported at normal speed with the original audio (MP4/H.264 where the browser can encode it, otherwise WebM).
+- Video (best on PC Chrome/Edge): grade + sharpen a clip, exported at normal speed with the original audio (MP4/H.264 where the browser can encode it, otherwise WebM). Opening a video shows the preview first and draws the look thumbnails afterwards; the preview is sized to your screen (export always uses the full clip). iPhone HEVC .MOV may not decode on Windows: use H.264 MP4.
 
 ## House style
 Balance first → soft filmic S-curve on mids/highlights with protected original shadows → soft highlight roll-off → subtle warm/cool split → targeted, never-neon secondaries. No vignette, no halos.
