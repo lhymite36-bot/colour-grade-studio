@@ -241,7 +241,7 @@ uniform int uMode; uniform float uInt; uniform vec2 uLutP;
 uniform float uExp, uTemp, uTint, uCon, uHi, uSh, uSat, uVib;
 uniform vec2 uPTT; uniform vec3 uLGG; uniform vec2 uBC; uniform vec3 uLook;
 uniform float uChroma; uniform vec2 uLvs; uniform vec4 uSplit; uniform vec4 uTeal;
-uniform vec2 uProt; uniform int uNSec;
+uniform vec2 uProt; uniform int uNSec; uniform vec4 uHT;
 uniform vec4 uSecH[4]; uniform vec4 uSecL[4]; uniform vec3 uSecE[4];
 const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
 
@@ -349,6 +349,13 @@ vec3 paramGrade(vec3 srcLin){
     }
     l2 = max(ok2lin(n), 0.0);
   }
+  // highlight tint: push the brightest tones toward a hue (OKLCH hue deg, chroma amount, L start, L end)
+  if (uHT.y > 1e-6) {
+    vec3 hb = lin2ok(l2);
+    float hw = sm(clamp((hb.x - uHT.z) / max(uHT.w - uHT.z, 1e-3), 0.0, 1.0));
+    hb.y += uHT.y * hw * cos(radians(uHT.x)); hb.z += uHT.y * hw * sin(radians(uHT.x));
+    l2 = max(ok2lin(hb), 0.0);
+  }
   // keep the original shadow density
   if (uProt.x > 0.0) {
     float yO = dot(srcLin, LW);
@@ -402,10 +409,11 @@ const FS_FINAL = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 oC;
 uniform sampler2D uG, uB1, uB2;
-uniform float uAmt, uThr, uClar, uGlow, uGlowThr;
+uniform float uAmt, uThr, uClar, uGlow, uGlowThr, uGrain, uGrainSz; uniform vec3 uGO;
 uniform int uUseB1, uUseB2;
 const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
 float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float gnoise(vec2 c){ return hash(c) + hash(c + 7.7) + hash(c + 31.1) - 1.5; }
 void main(){
   vec4 g = texture(uG, vUv);
   vec3 rgb = g.rgb; float L = g.a;
@@ -421,7 +429,7 @@ void main(){
   vec4 b2 = vec4(0.0);
   if (uUseB2 == 1) {
     b2 = texture(uB2, vUv);
-    if (uClar > 0.0) {
+    if (uClar != 0.0) {
       float d2 = L - b2.a;
       const float LIM2 = 0.22;
       float mid = 4.0 * L * (1.0 - L);
@@ -432,6 +440,12 @@ void main(){
   if (uUseB2 == 1 && uGlow > 0.0) {
     vec3 add = max(b2.rgb - vec3(uGlowThr), 0.0) * uGlow * 1.6;
     rgb = 1.0 - (1.0 - clamp(rgb, 0.0, 1.0)) * (1.0 - clamp(add, 0.0, 1.0));
+  }
+  if (uGrain > 0.0) {
+    vec2 gq = vec2(gl_FragCoord.x + uGO.x, uGO.y + (uGO.z - gl_FragCoord.y)) / uGrainSz; vec2 gi = floor(gq); vec2 gf = fract(gq); gf = gf * gf * (3.0 - 2.0 * gf);
+    float gn = 1.6 * mix(mix(gnoise(gi), gnoise(gi + vec2(1.0, 0.0)), gf.x), mix(gnoise(gi + vec2(0.0, 1.0)), gnoise(gi + vec2(1.0, 1.0)), gf.x), gf.y);
+    float gl = dot(rgb, LW);
+    rgb += gn * uGrain * (0.35 + 0.65 * 4.0 * gl * (1.0 - gl));
   }
   float n = hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + 17.31) - 1.0;
   rgb += n * (0.9 / 255.0);
@@ -444,6 +458,7 @@ void main(){
 const IDENT = {
   ptt:[0,0], lgg:[0,1,1], bc:[1,0.42], look:[1,0,1], chroma:1, lvs:[0,0],
   split:[0,0,0.18,0.45], teal:[0,0.06,0.08,0.85], prot:[0,0.06], sec:[], glow:0,
+  ht:[0,0,0.45,0.95], grain:0, soft:0,   /* ht: highlight tint [OKLCH hue, chroma, L from, L to]; grain: film grain amount; soft: negative-clarity haze */
 };
 const mk = (o) => Object.assign({}, IDENT, o);
 /* sec entry: [hueCenter, hueWidth, chromaMin, chromaSoft,  lumaLo, lumaHi, lumaSoft,  dL, chromaMult, dHue] */
@@ -465,6 +480,12 @@ const PRESETS = [
     p: mk({ ptt:[0.02,0], lgg:[0.012,1.01,1], bc:[1.03,0.40], look:[1.06,0.014,0.90], chroma:1.03, lvs:[0.08,0.06],
             split:[-0.03,0.04,0.16,0.52], prot:[0.5,0.08],
             sec:[[138,40,0.02,0.035, 0.08,0.88,0.06, -0.012,1.08,3],[70,40,0.03,0.04, 0.2,1.0,0.1, 0.015,1.10,-4],[330,55,0.008,0.02, 0.35,0.92,0.08, 0,1.12,4]] }) },
+  /* Dreamcore: read from the ayitsphotography reel (Lightroom: exp +0.60, con -30, hi -54, sh +34, wh +13, bl +78, temp -8, tint +5, vib +46, sat +49,
+     point curve 0->49, 69->60, 111->87, 181->158, 218->209, 255->234, HSL tweaks, highlights hue 286/sat 19, clarity -57, dehaze -22, grain 72, vignette 0). */
+  { id:'dreamcore', name:'Dreamcore', note:'Faded milky blacks, soft haze and grain, lilac highlights, juicy greens', mode:2, glow:26, swatch:['#b7a6d9','#f3d5c6'],
+    p: mk({ ptt:[-0.05,0.03], lgg:[0,0.88,1.28], bc:[0.741,0.42], look:[0.7693,0.0742,0.9105], chroma:1.22, lvs:[0,0.10],
+            sec:[[55,50,0.02,0.04, 0.15,0.95,0.10, 0,0.90,4],[142,45,0.02,0.03, 0.10,0.95,0.10, 0,1.20,0],[195,40,0.015,0.03, 0.10,1.0,0.10, 0,1.14,3],[262,40,0.015,0.03, 0.10,1.0,0.10, 0.02,0.87,0]],
+            ht:[305,0.022,0.5,0.95], grain:0.085, soft:-0.5 }) },
   { id:'lut_teal', name:'Teal & Orange', note:'Cinematic LUT', mode:1, lut:'Cinematic_TealOrange', glow:0, swatch:['#2c6c79','#e59a58'] },
   { id:'lut_moody', name:'Moody Film', note:'Cinematic LUT', mode:1, lut:'Cinematic_MoodyFilm', glow:0, swatch:['#35505a','#a99b86'] },
   { id:'lut_golden', name:'Golden Warm', note:'Cinematic LUT', mode:1, lut:'Cinematic_GoldenWarm', glow:0, swatch:['#c98b3c','#f1d19a'] },
@@ -600,7 +621,7 @@ function gradeUniforms(o){
   const u = {
     uMode: pr.mode, uInt: pr.mode === 0 ? 0 : o.intensity,
     uExp: a.exposure, uTemp: a.temp / 100, uTint: a.tint / 100, uCon: a.contrast / 100, uHi: a.highlights / 100, uSh: a.shadows / 100, uSat: a.saturation / 100, uVib: a.vibrance / 100,
-    uPTT: p.ptt, uLGG: p.lgg, uBC: p.bc, uLook: p.look, uChroma: p.chroma, uLvs: p.lvs, uSplit: p.split, uTeal: p.teal, uProt: p.prot, uNSec: p.sec.length,
+    uPTT: p.ptt, uLGG: p.lgg, uBC: p.bc, uLook: p.look, uChroma: p.chroma, uLvs: p.lvs, uSplit: p.split, uTeal: p.teal, uProt: p.prot, uNSec: p.sec.length, uHT: p.ht,
   };
   const H = new Float32Array(16), L = new Float32Array(16), E = new Float32Array(12);
   p.sec.slice(0, 4).forEach((s, i) => { H.set(s.slice(0, 4), i * 4); L.set([s[4], s[5], s[6], 1], i * 4); E.set(s.slice(7, 10), i * 3); });
@@ -624,14 +645,15 @@ function render(src, srcW, srcH, outW, outH, o){
 
   const sh = o.sharp; let B1 = null, B2 = null;
   if (sh.amount > 0) B1 = blur(G, Math.max(0.2, sh.radius * o.scale), 'T1', 'B1');
-  if (sh.clarity > 0 || o.glow > 0) {
+  const pp = pr.p || IDENT, soft = pr.mode === 0 ? 0 : (pp.soft || 0) * o.intensity, grain = pr.mode === 0 ? 0 : (pp.grain || 0) * o.intensity;
+  if (sh.clarity > 0 || o.glow > 0 || soft !== 0) {
     const sigma = 0.012 * o.refLong; let cur = G, ds = 1, lvl = 0;
     while (sigma / ds > 4) { cur = down(cur, 'D' + lvl); ds *= 2; lvl++; }
     B2 = blur(cur, Math.max(0.5, sigma / ds), 'T2', 'B2');
   }
   gl.useProgram(P.fin);
   bindTex(0, G.tex); bindTex(1, (B1 || G).tex); bindTex(2, (B2 || G).tex);
-  setU(P.fin, { uG: 0, uB1: 1, uB2: 2, uAmt: sh.amount / 100, uThr: sh.thr / 255, uClar: sh.clarity / 100 * 1.2, uGlow: o.glow / 100, uGlowThr: 0.5, uUseB1: B1 ? 1 : 0, uUseB2: B2 ? 1 : 0 });
+  setU(P.fin, { uG: 0, uB1: 1, uB2: 2, uAmt: sh.amount / 100, uThr: sh.thr / 255, uClar: sh.clarity / 100 * 1.2 + soft, uGrain: grain, uGrainSz: Math.max(1, o.refLong / 1100), uGO: [o.ox || 0, o.oy || 0, outH], uGlow: o.glow / 100, uGlowThr: 0.5, uUseB1: B1 ? 1 : 0, uUseB2: B2 ? 1 : 0 });
   drawTo(null, outW, outH);
 }
 
@@ -829,15 +851,15 @@ $('#btnZoom').addEventListener('click', () => {
 /* ================= Rendering ================= */
 var raf = 0;
 function schedule(){ persistLastSoon(); if (!raf) raf = requestAnimationFrame(() => { raf = 0; try { doRender(); } catch (e) { console.error(e); } }); }
-function marginFor(refLong, sh, glow, scale){
+function marginFor(refLong, sh, glow, scale, soft){
   const sig = 0.012 * refLong; let m = 3 * Math.max(0.2, sh.radius * scale) + 6;
-  if (sh.clarity > 0 || glow > 0) m = Math.max(m, 3 * sig + 8);
+  if (sh.clarity > 0 || glow > 0 || soft) m = Math.max(m, 3 * sig + 8);
   return Math.max(64, Math.ceil(m / 64) * 64);
 }
 const tileSrc = document.createElement('canvas');
 /* Render region (x,y,w,h in output px, full image = fullW x fullH output px) of an HTMLImageElement; draws to ctx at (dx,dy). */
 function renderRegion(img, imgW, imgH, fullW, fullH, x, y, w, h, scale, ctx, dx, dy, o){
-  const m = marginFor(Math.max(fullW, fullH), o.sharp, o.glow, scale);
+  const m = marginFor(Math.max(fullW, fullH), o.sharp, o.glow, scale, o.preset.mode !== 0 && o.preset.p && o.preset.p.soft);
   const x0 = Math.max(0, Math.floor((x - m) / 64) * 64), y0 = Math.max(0, Math.floor((y - m) / 64) * 64);
   let x1 = Math.min(fullW, Math.ceil((x + w + m) / 64) * 64), y1 = Math.min(fullH, Math.ceil((y + h + m) / 64) * 64);
   const sw = x1 - x0, sh = y1 - y0;
@@ -846,7 +868,7 @@ function renderRegion(img, imgW, imgH, fullW, fullH, x, y, w, h, scale, ctx, dx,
   t.clearRect(0, 0, sw, sh);
   const k = imgW / fullW;
   t.drawImage(img, x0 * k, y0 * k, sw * k, sh * k, 0, 0, sw, sh);
-  render(tileSrc, sw, sh, sw, sh, Object.assign({}, o, { scale, refLong: Math.max(fullW, fullH) }));
+  render(tileSrc, sw, sh, sw, sh, Object.assign({}, o, { scale, refLong: Math.max(fullW, fullH), ox: x0, oy: y0 }));
   ctx.drawImage(glc, x - x0, y - y0, w, h, dx, dy, w, h);
 }
 function doRender(){

@@ -91,7 +91,7 @@ function gradeUniforms(o){
   const u = {
     uMode: pr.mode, uInt: pr.mode === 0 ? 0 : o.intensity,
     uExp: a.exposure, uTemp: a.temp / 100, uTint: a.tint / 100, uCon: a.contrast / 100, uHi: a.highlights / 100, uSh: a.shadows / 100, uSat: a.saturation / 100, uVib: a.vibrance / 100,
-    uPTT: p.ptt, uLGG: p.lgg, uBC: p.bc, uLook: p.look, uChroma: p.chroma, uLvs: p.lvs, uSplit: p.split, uTeal: p.teal, uProt: p.prot, uNSec: p.sec.length,
+    uPTT: p.ptt, uLGG: p.lgg, uBC: p.bc, uLook: p.look, uChroma: p.chroma, uLvs: p.lvs, uSplit: p.split, uTeal: p.teal, uProt: p.prot, uNSec: p.sec.length, uHT: p.ht,
   };
   const H = new Float32Array(16), L = new Float32Array(16), E = new Float32Array(12);
   p.sec.slice(0, 4).forEach((s, i) => { H.set(s.slice(0, 4), i * 4); L.set([s[4], s[5], s[6], 1], i * 4); E.set(s.slice(7, 10), i * 3); });
@@ -115,14 +115,15 @@ function render(src, srcW, srcH, outW, outH, o){
 
   const sh = o.sharp; let B1 = null, B2 = null;
   if (sh.amount > 0) B1 = blur(G, Math.max(0.2, sh.radius * o.scale), 'T1', 'B1');
-  if (sh.clarity > 0 || o.glow > 0) {
+  const pp = pr.p || IDENT, soft = pr.mode === 0 ? 0 : (pp.soft || 0) * o.intensity, grain = pr.mode === 0 ? 0 : (pp.grain || 0) * o.intensity;
+  if (sh.clarity > 0 || o.glow > 0 || soft !== 0) {
     const sigma = 0.012 * o.refLong; let cur = G, ds = 1, lvl = 0;
     while (sigma / ds > 4) { cur = down(cur, 'D' + lvl); ds *= 2; lvl++; }
     B2 = blur(cur, Math.max(0.5, sigma / ds), 'T2', 'B2');
   }
   gl.useProgram(P.fin);
   bindTex(0, G.tex); bindTex(1, (B1 || G).tex); bindTex(2, (B2 || G).tex);
-  setU(P.fin, { uG: 0, uB1: 1, uB2: 2, uAmt: sh.amount / 100, uThr: sh.thr / 255, uClar: sh.clarity / 100 * 1.2, uGlow: o.glow / 100, uGlowThr: 0.5, uUseB1: B1 ? 1 : 0, uUseB2: B2 ? 1 : 0 });
+  setU(P.fin, { uG: 0, uB1: 1, uB2: 2, uAmt: sh.amount / 100, uThr: sh.thr / 255, uClar: sh.clarity / 100 * 1.2 + soft, uGrain: grain, uGrainSz: Math.max(1, o.refLong / 1100), uGO: [o.ox || 0, o.oy || 0, outH], uGlow: o.glow / 100, uGlowThr: 0.5, uUseB1: B1 ? 1 : 0, uUseB2: B2 ? 1 : 0 });
   drawTo(null, outW, outH);
 }
 
@@ -320,15 +321,15 @@ $('#btnZoom').addEventListener('click', () => {
 /* ================= Rendering ================= */
 var raf = 0;
 function schedule(){ persistLastSoon(); if (!raf) raf = requestAnimationFrame(() => { raf = 0; try { doRender(); } catch (e) { console.error(e); } }); }
-function marginFor(refLong, sh, glow, scale){
+function marginFor(refLong, sh, glow, scale, soft){
   const sig = 0.012 * refLong; let m = 3 * Math.max(0.2, sh.radius * scale) + 6;
-  if (sh.clarity > 0 || glow > 0) m = Math.max(m, 3 * sig + 8);
+  if (sh.clarity > 0 || glow > 0 || soft) m = Math.max(m, 3 * sig + 8);
   return Math.max(64, Math.ceil(m / 64) * 64);
 }
 const tileSrc = document.createElement('canvas');
 /* Render region (x,y,w,h in output px, full image = fullW x fullH output px) of an HTMLImageElement; draws to ctx at (dx,dy). */
 function renderRegion(img, imgW, imgH, fullW, fullH, x, y, w, h, scale, ctx, dx, dy, o){
-  const m = marginFor(Math.max(fullW, fullH), o.sharp, o.glow, scale);
+  const m = marginFor(Math.max(fullW, fullH), o.sharp, o.glow, scale, o.preset.mode !== 0 && o.preset.p && o.preset.p.soft);
   const x0 = Math.max(0, Math.floor((x - m) / 64) * 64), y0 = Math.max(0, Math.floor((y - m) / 64) * 64);
   let x1 = Math.min(fullW, Math.ceil((x + w + m) / 64) * 64), y1 = Math.min(fullH, Math.ceil((y + h + m) / 64) * 64);
   const sw = x1 - x0, sh = y1 - y0;
@@ -337,7 +338,7 @@ function renderRegion(img, imgW, imgH, fullW, fullH, x, y, w, h, scale, ctx, dx,
   t.clearRect(0, 0, sw, sh);
   const k = imgW / fullW;
   t.drawImage(img, x0 * k, y0 * k, sw * k, sh * k, 0, 0, sw, sh);
-  render(tileSrc, sw, sh, sw, sh, Object.assign({}, o, { scale, refLong: Math.max(fullW, fullH) }));
+  render(tileSrc, sw, sh, sw, sh, Object.assign({}, o, { scale, refLong: Math.max(fullW, fullH), ox: x0, oy: y0 }));
   ctx.drawImage(glc, x - x0, y - y0, w, h, dx, dy, w, h);
 }
 function doRender(){

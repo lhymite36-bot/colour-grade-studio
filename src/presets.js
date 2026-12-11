@@ -4,6 +4,7 @@
 const IDENT = {
   ptt:[0,0], lgg:[0,1,1], bc:[1,0.42], look:[1,0,1], chroma:1, lvs:[0,0],
   split:[0,0,0.18,0.45], teal:[0,0.06,0.08,0.85], prot:[0,0.06], sec:[], glow:0,
+  ht:[0,0,0.45,0.95], grain:0, soft:0,   /* ht: highlight tint [OKLCH hue, chroma, L from, L to]; grain: film grain amount; soft: negative-clarity haze */
 };
 const mk = (o) => Object.assign({}, IDENT, o);
 /* sec entry: [hueCenter, hueWidth, chromaMin, chromaSoft,  lumaLo, lumaHi, lumaSoft,  dL, chromaMult, dHue] */
@@ -25,6 +26,12 @@ const PRESETS = [
     p: mk({ ptt:[0.02,0], lgg:[0.012,1.01,1], bc:[1.03,0.40], look:[1.06,0.014,0.90], chroma:1.03, lvs:[0.08,0.06],
             split:[-0.03,0.04,0.16,0.52], prot:[0.5,0.08],
             sec:[[138,40,0.02,0.035, 0.08,0.88,0.06, -0.012,1.08,3],[70,40,0.03,0.04, 0.2,1.0,0.1, 0.015,1.10,-4],[330,55,0.008,0.02, 0.35,0.92,0.08, 0,1.12,4]] }) },
+  /* Dreamcore: read from the ayitsphotography reel (Lightroom: exp +0.60, con -30, hi -54, sh +34, wh +13, bl +78, temp -8, tint +5, vib +46, sat +49,
+     point curve 0->49, 69->60, 111->87, 181->158, 218->209, 255->234, HSL tweaks, highlights hue 286/sat 19, clarity -57, dehaze -22, grain 72, vignette 0). */
+  { id:'dreamcore', name:'Dreamcore', note:'Faded milky blacks, soft haze and grain, lilac highlights, juicy greens', mode:2, glow:26, swatch:['#b7a6d9','#f3d5c6'],
+    p: mk({ ptt:[-0.05,0.03], lgg:[0,0.88,1.28], bc:[0.741,0.42], look:[0.7693,0.0742,0.9105], chroma:1.22, lvs:[0,0.10],
+            sec:[[55,50,0.02,0.04, 0.15,0.95,0.10, 0,0.90,4],[142,45,0.02,0.03, 0.10,0.95,0.10, 0,1.20,0],[195,40,0.015,0.03, 0.10,1.0,0.10, 0,1.14,3],[262,40,0.015,0.03, 0.10,1.0,0.10, 0.02,0.87,0]],
+            ht:[305,0.022,0.5,0.95], grain:0.085, soft:-0.5 }) },
   { id:'lut_teal', name:'Teal & Orange', note:'Cinematic LUT', mode:1, lut:'Cinematic_TealOrange', glow:0, swatch:['#2c6c79','#e59a58'] },
   { id:'lut_moody', name:'Moody Film', note:'Cinematic LUT', mode:1, lut:'Cinematic_MoodyFilm', glow:0, swatch:['#35505a','#a99b86'] },
   { id:'lut_golden', name:'Golden Warm', note:'Cinematic LUT', mode:1, lut:'Cinematic_GoldenWarm', glow:0, swatch:['#c98b3c','#f1d19a'] },

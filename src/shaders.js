@@ -41,7 +41,7 @@ uniform int uMode; uniform float uInt; uniform vec2 uLutP;
 uniform float uExp, uTemp, uTint, uCon, uHi, uSh, uSat, uVib;
 uniform vec2 uPTT; uniform vec3 uLGG; uniform vec2 uBC; uniform vec3 uLook;
 uniform float uChroma; uniform vec2 uLvs; uniform vec4 uSplit; uniform vec4 uTeal;
-uniform vec2 uProt; uniform int uNSec;
+uniform vec2 uProt; uniform int uNSec; uniform vec4 uHT;
 uniform vec4 uSecH[4]; uniform vec4 uSecL[4]; uniform vec3 uSecE[4];
 const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
 
@@ -149,6 +149,13 @@ vec3 paramGrade(vec3 srcLin){
     }
     l2 = max(ok2lin(n), 0.0);
   }
+  // highlight tint: push the brightest tones toward a hue (OKLCH hue deg, chroma amount, L start, L end)
+  if (uHT.y > 1e-6) {
+    vec3 hb = lin2ok(l2);
+    float hw = sm(clamp((hb.x - uHT.z) / max(uHT.w - uHT.z, 1e-3), 0.0, 1.0));
+    hb.y += uHT.y * hw * cos(radians(uHT.x)); hb.z += uHT.y * hw * sin(radians(uHT.x));
+    l2 = max(ok2lin(hb), 0.0);
+  }
   // keep the original shadow density
   if (uProt.x > 0.0) {
     float yO = dot(srcLin, LW);
@@ -202,10 +209,11 @@ const FS_FINAL = `#version 300 es
 precision highp float;
 in vec2 vUv; out vec4 oC;
 uniform sampler2D uG, uB1, uB2;
-uniform float uAmt, uThr, uClar, uGlow, uGlowThr;
+uniform float uAmt, uThr, uClar, uGlow, uGlowThr, uGrain, uGrainSz; uniform vec3 uGO;
 uniform int uUseB1, uUseB2;
 const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
 float hash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float gnoise(vec2 c){ return hash(c) + hash(c + 7.7) + hash(c + 31.1) - 1.5; }
 void main(){
   vec4 g = texture(uG, vUv);
   vec3 rgb = g.rgb; float L = g.a;
@@ -221,7 +229,7 @@ void main(){
   vec4 b2 = vec4(0.0);
   if (uUseB2 == 1) {
     b2 = texture(uB2, vUv);
-    if (uClar > 0.0) {
+    if (uClar != 0.0) {
       float d2 = L - b2.a;
       const float LIM2 = 0.22;
       float mid = 4.0 * L * (1.0 - L);
@@ -232,6 +240,12 @@ void main(){
   if (uUseB2 == 1 && uGlow > 0.0) {
     vec3 add = max(b2.rgb - vec3(uGlowThr), 0.0) * uGlow * 1.6;
     rgb = 1.0 - (1.0 - clamp(rgb, 0.0, 1.0)) * (1.0 - clamp(add, 0.0, 1.0));
+  }
+  if (uGrain > 0.0) {
+    vec2 gq = vec2(gl_FragCoord.x + uGO.x, uGO.y + (uGO.z - gl_FragCoord.y)) / uGrainSz; vec2 gi = floor(gq); vec2 gf = fract(gq); gf = gf * gf * (3.0 - 2.0 * gf);
+    float gn = 1.6 * mix(mix(gnoise(gi), gnoise(gi + vec2(1.0, 0.0)), gf.x), mix(gnoise(gi + vec2(0.0, 1.0)), gnoise(gi + vec2(1.0, 1.0)), gf.x), gf.y);
+    float gl = dot(rgb, LW);
+    rgb += gn * uGrain * (0.35 + 0.65 * 4.0 * gl * (1.0 - gl));
   }
   float n = hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + 17.31) - 1.0;
   rgb += n * (0.9 / 255.0);
